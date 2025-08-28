@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Task Dashboard</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+</head>
+<body class="bg-light">
+<div class="container mt-4">
+    <h1 class="mb-4 text-primary">📊 Task Dashboard</h1>
+
+    <!-- Submit Task Form -->
+    <form class="d-flex mb-4" action="/submit" method="post">
+        <div class="input-group">
+          <input type="text" name="queue_key" class="form-control me-2" placeholder="Queue Key (default)" required>
+          <button type="submit" class="btn btn-success">➕ New Task</button>
+        </div>
+    </form>
+
+    <!-- Task Table -->
+    <div class="card shadow-sm">
+        <div class="card-body">
+            <table class="table table-striped table-hover" id="taskTable">
+                <thead class="table-dark">
+                    <tr>
+                        <th>Task ID</th>
+                        <th>Queue</th>
+                        <th>Status</th>
+                        <th>Created</th>
+                        <th>Pending Time</th>
+                        <th>Duration</th>
+                        <th>Action</th>
+                    </tr>
+                </thead>
+                <tbody id="taskBody">
+                    <!-- Filled by JS -->
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<script>
+const FASTAPI_URL = "http://127.0.0.1:8000";
+
+console.log(`${FASTAPI_URL}/reports`);
+function getStatusBadge(status) {
+    if (status === "completed") return `<span class="badge bg-success">${status}</span>`;
+    if (status === "in_progress") return `<span class="badge bg-warning text-dark">${status}</span>`;
+    return `<span class="badge bg-secondary">${status}</span>`;
+}
+
+async function loadTasks() {
+    const res = await fetch(`${FASTAPI_URL}/reports`);
+    const tasks = await res.json();
+
+    // calculate avg duration
+    const completed = tasks.filter(t => t.status === "completed" && t.duration_ms);
+    const avgDuration = completed.length ? 
+        completed.reduce((a, t) => a + t.duration_ms, 0) / completed.length / 1000 : 
+        10;
+
+    const tbody = document.getElementById("taskBody");
+    tbody.innerHTML = "";
+
+    tasks.forEach(task => {
+        let pendingTime = "-";
+        if (task.status === "pending") {
+            const tasksAhead = tasks.filter(t => t.task_id < task.task_id && t.status !== "completed").length;
+            const estimatedWait = tasksAhead * avgDuration;
+            pendingTime = `${(estimatedWait/60).toFixed(2)} min`;
+        } else if (task.status === "in_progress") {
+            pendingTime = "Processing";
+        }
+        const duration = task.duration_ms ? `${(task.duration_ms/1000).toFixed(2)} sec` : "-";
+
+        tbody.innerHTML += `
+            <tr>
+                <td>${task.task_id}</td>
+                <td>${task.queue_key}</td>
+                <td>${getStatusBadge(task.status)}</td>
+                <td>${task.created_at}</td>
+                <td>${pendingTime}</td>
+                <td>${duration}</td>
+                <td><a href="/task/${task.qid}" class="btn btn-sm btn-info">🔍 View</a></td>
+            </tr>
+        `;
+    });
+}
+
+// Initial load + refresh every 5s
+loadTasks();
+setInterval(loadTasks, 5000);
+</script>
+</body>
+</html>

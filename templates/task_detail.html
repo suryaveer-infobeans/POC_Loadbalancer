@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Task {{ task.qid }}</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        .progress { height: 25px; }
+        .progress-bar { font-weight: bold; }
+    </style>
+</head>
+<body class="bg-light">
+<div class="container mt-4">
+    <div class="card shadow-sm">
+        <div class="card-header bg-primary text-white">
+            <h2>🔍 Task Detail</h2>
+        </div>
+        <div class="card-body" id="taskDetail">
+            <!-- Filled by JS -->
+        </div>
+        <div class="card-footer">
+            <a href="{{ url_for('dashboard') }}" class="btn btn-secondary">⬅ Back to Dashboard</a>
+        </div>
+    </div>
+</div>
+
+<script>
+const FASTAPI_URL = "http://127.0.0.1:8000";
+const reqId = "{{ task.qid }}";
+
+function getStatusBadge(status) {
+    if (status === "completed") return `<span class="badge bg-success">${status}</span>`;
+    if (status === "in_progress") return `<span class="badge bg-warning text-dark">${status}</span>`;
+    return `<span class="badge bg-secondary">${status}</span>`;
+}
+
+async function loadTask() {
+    const res = await fetch(`${FASTAPI_URL}/report/${reqId}`);
+    const task = await res.json();
+
+    const allRes = await fetch(`${FASTAPI_URL}/reports`);
+    const allTasks = await allRes.json();
+
+    // avg duration in seconds
+    const completed = allTasks.filter(t => t.status === "completed" && t.duration_ms);
+    const avgDuration = completed.length ?
+        completed.reduce((a, t) => a + t.duration_ms, 0) / completed.length / 1000 : 10;
+
+    let pendingTime = "-";
+    let progressHTML = "";
+    let percent = 0;
+
+    if (task.status === "pending") {
+        // tasks ahead in queue
+        const tasksAhead = allTasks.filter(t => t.task_id < task.task_id && t.status !== "completed").length;
+        const estimatedWaitSec = tasksAhead * avgDuration;
+
+        // display in minutes
+        pendingTime = `${(estimatedWaitSec/60).toFixed(2)} min`;
+
+        // compute progress = how far down the queue
+        const totalInQueue = allTasks.filter(t => t.status === "pending" || t.status === "in_progress").length;
+        percent = totalInQueue > 0 ? ((totalInQueue - tasksAhead) / totalInQueue) * 100 : 0;
+
+        progressHTML = `
+            <div class="progress">
+                <div class="progress-bar progress-bar-striped progress-bar-animated bg-info text-dark" 
+                     style="width: ${percent.toFixed(0)}%">
+                     ${pendingTime} left
+                </div>
+            </div>`;
+    }
+    else if (task.status === "in_progress") {
+        pendingTime = "Processing";
+
+        const startTime = new Date(task.started_at).getTime();
+        const now = new Date().getTime();
+        const elapsed = (now - startTime) / 1000; // sec
+        percent = Math.min(100, (elapsed / avgDuration) * 100);
+
+        progressHTML = `
+            <div class="progress">
+                <div class="progress-bar progress-bar-striped progress-bar-animated bg-warning text-dark" 
+                     style="width: ${percent.toFixed(0)}%">
+                     ${percent.toFixed(0)}%
+                </div>
+            </div>`;
+    }
+    else if (task.status === "completed") {
+        pendingTime = "-";
+        progressHTML = `
+            <div class="progress">
+                <div class="progress-bar bg-success" style="width: 100%">Completed</div>
+            </div>`;
+    }
+
+    const duration = task.duration_ms ? `${(task.duration_ms/1000).toFixed(2)} sec` : "-";
+
+    document.getElementById("taskDetail").innerHTML = `
+        <p><b>Task ID:</b> ${task.task_id}</p>
+        <p><b>Queue:</b> ${task.queue_key}</p>
+        <p><b>Status:</b> ${getStatusBadge(task.status)}</p>
+        <p><b>Created:</b> ${task.created_at}</p>
+        <p><b>Started:</b> ${task.started_at || "-"}</p>
+        <p><b>Completed:</b> ${task.completed_at || "-"}</p>
+        <p><b>Duration:</b> ${duration}</p>
+        <p><b>Pending Time:</b> ${pendingTime}</p>
+        ${progressHTML}
+    `;
+}
+
+// refresh every 2s
+loadTask();
+setInterval(loadTask, 2000);
+</script>
+</body>
+</html>
